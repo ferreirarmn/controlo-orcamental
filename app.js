@@ -92,6 +92,7 @@ function parseFte(buf,bud){
   const wb=XLSX.read(buf,{type:'array'});
   const base=sheetRows(wb,'BASE'); if(!base) throw new Error('Não encontrei a folha "BASE" no ficheiro de FTE.');
   const hd=base[0].map(h=>h==null?'':String(h).trim()); const ix={}; hd.forEach((h,i)=>{if(h&&ix[h]==null) ix[h]=i});
+  if(ix.CustoTotal==null){const i=hd.findIndex(h=>normK(h)==='CUSTO TOTAL'||normK(h)==='CUSTOTOTAL'); if(i>=0) ix.CustoTotal=i}
   for(const h of ['ID_EMPREGAD','N_CENTRO_CUSTO','N_CATEGORIA','DATA_IMPUTACAO','VENC_BASE','BRUTO','CONT_TSU_EMP','FTE','CustoTotal']) if(ix[h]==null) throw new Error('Falta a coluna "'+h+'" na folha BASE.');
   const rows=base.slice(1).filter(r=>r&&r[ix.ID_EMPREGAD]!=null&&r[0]);
   const cnt={}; rows.forEach(r=>{const y=ymOf(r[ix.DATA_IMPUTACAO]); if(y) cnt[y]=(cnt[y]||0)+1});
@@ -128,7 +129,7 @@ function parseFte(buf,bud){
   /* trabalho temporário e HC aprovado: folha FTE */
   const hc=[]; const fs=sheetRows(wb,'FTE');
   const cand=[]; for(const l of bud.lines){ if(allowed.length&&l.u&&!allowed.includes(l.u)) continue; cand.push([normK(l.d),l,l.v==='TT'?0:1,allowed.indexOf(l.u)]) } cand.sort((x,y)=>(x[3]-y[3])||(x[2]-y[2]));
-  const alias={'SPA':'THALASSO','THALASSOTERAPIA':'THALASSO','RESTAURANTE NV':'RESTAURANTE','RECEPCAO':'RECECAO'};
+  const alias={'SPA':'THALASSO','SPA LIMPEZA':'THALASSO','LIMPEZA SPA':'THALASSO','THALASSOTERAPIA':'THALASSO','RESTAURANTE NV':'RESTAURANTE','RECEPCAO':'RECECAO','HSK':'HOUSEKEEPING'};
   const mapTT=l=>{let k=normK(l); const ks=[k,alias[k]].filter(Boolean); for(const q of ks){const h=cand.find(x=>x[0]===q)||cand.find(x=>x[0].startsWith(q)||q.startsWith(x[0])); if(h) return h[1]} return null};
   if(fs){ let hr=-1,L=-1; for(let i=0;i<Math.min(fs.length,8)&&hr<0;i++){const r=fs[i]||[]; for(let j=0;j<r.length;j++) if(typeof r[j]==='string'&&r[j].trim().toUpperCase()==='DEPARTAMENTO'){hr=i;L=j;break}}
     if(hr>=0) for(let i=hr+1;i<fs.length;i++){const r=fs[i]; if(!r||r[L]==null) break; const lab=String(r[L]).trim(); if(/^TOTAL/i.test(lab)) break;
@@ -236,10 +237,11 @@ async function loadUnit(code){
         catch(e){ f.status='Erro: '+e.message; continue }
         doc.file=f.name; doc.path=f.path; doc.loadedAt=f.mod; doc.webUrl=f.webUrl; doc.id=doc.ym+'_'+String(doc.soc).replace(/[^A-Za-z0-9]/g,'');
         f.soc=doc.soc; f.ym=doc.ym;
-        const prev=best[doc.id];
-        if(prev&&prev.f.mod>=f.mod){ f.status='Ignorado: há um ficheiro mais recente da sociedade '+doc.soc+' para '+MESL[+doc.ym.slice(5,7)-1]+' de '+doc.ym.slice(0,4); continue }
-        if(prev) prev.f.status='Ignorado: há um ficheiro mais recente da sociedade '+doc.soc+' para '+MESL[+doc.ym.slice(5,7)-1]+' de '+doc.ym.slice(0,4);
-        best[doc.id]={f,doc}; f.status='Usado';
+        const prev=best[doc.id], hasF=d=>(d.hc||[]).length>0, per=' para '+MESL[+doc.ym.slice(5,7)-1]+' de '+doc.ym.slice(0,4);
+        const why=x=>hasF(x.doc)&&!hasF(doc)?'Ignorado: há outro ficheiro da sociedade '+doc.soc+per+' com a folha FTE (trabalho temporário)':'Ignorado: há um ficheiro mais recente da sociedade '+doc.soc+per;
+        if(prev&&(hasF(prev.doc)!==hasF(doc)?hasF(prev.doc):prev.f.mod>=f.mod)){ f.status=why(prev); continue }
+        if(prev) prev.f.status=hasF(doc)&&!hasF(prev.doc)?'Ignorado: há outro ficheiro da sociedade '+doc.soc+per+' com a folha FTE (trabalho temporário)':'Ignorado: há um ficheiro mais recente da sociedade '+doc.soc+per;
+        best[doc.id]={f,doc}; f.status=hasF(doc)?'Usado':'Usado (sem folha FTE: o trabalho temporário deste mês fica a zero)';
       }
       for(const k in best) S.months[code][k]=best[k].doc;
     }
