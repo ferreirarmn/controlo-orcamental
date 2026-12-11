@@ -32,8 +32,8 @@ function parseBudget(buf){
   const rubCols=[]; (orc[3]||[]).forEach((h,i)=>{const t=txt(h); if(/\(€\/FTE·mês 2026\)$/.test(t)) rubCols.push([i,grupoDe(t)])});
   const cU=H['Universo'], cN=H['NUF'], cT=H['Tipo de linha'], cAc=H['Acerto ao vencimento mínimo'], cFe=H['Feriado (€/dia·FTE, 2026)'], cAj=H['Ajudas de custo (€/mês, sem TSU)'];
   const cRv=Object.keys(H).find(k=>k.startsWith('Revisão individual')); const iRv=cRv?H[cRv]:null;
-  let aum=0, dias=z12(); const pr=sheetRows(wb,'Pressupostos')||[];
-  for(const r of pr){ if(!r) continue; if(txt(r[1]).startsWith('Aumento salarial geral')) aum=num(r[2]); if(txt(r[1]).startsWith('Dias de feriado pagos')) dias=dias.map((_,m)=>num(r[2+m])) }
+  let aum=0, dias=z12(), ano=2027; const pr=sheetRows(wb,'Pressupostos')||[];
+  for(const r of pr){ if(!r) continue; if(txt(r[1]).startsWith('Ano do orçamento')&&num(r[2])>2000) ano=Math.round(num(r[2])); if(txt(r[1]).startsWith('Aumento salarial geral')) aum=num(r[2]); if(txt(r[1]).startsWith('Dias de feriado pagos')) dias=dias.map((_,m)=>num(r[2+m])) }
   const agg=new Map(), master={}, univs=[]; const rub=[]; for(let m=0;m<12;m++) rub.push(zg()); let semValores=0, hasAss=rubCols.some(x=>x[1]===9);
   for(let i=4;i<orc.length;i++){const r=orc[i]; if(!r||!r[H['Área']]||!r[H['Vínculo']]) continue;
     const u=cU!=null&&r[cU]?txt(r[cU]):'', a=txt(r[H['Área']]), d=txt(r[H['Departamento']])||a, v=txt(r[H['Vínculo']]), f=v==='TT'?TTF:normF(r[H['Função']]);
@@ -62,12 +62,15 @@ function parseBudget(buf){
     for(let m=0;m<12;m++){y[m]+=num(r[HR['Custo Jan']+m]); if(num(r[HR['FTE Jan']+m])>0) lm=m}
     const n=r[HR['NUF']]; if(txt(r[HR['Tipo de linha']])==='Pessoa'&&n!=null&&!master[String(n)]){const s=String(n); if(last[s]==null||lm>=last[s]){last[s]=lm; master['~'+s]=[u,a,d,normF(r[HR['Função']]),txt(r[HR['Vínculo']])||'—']}}
   }
+  const mn=sheetRows(wb,'Mapa_NUF')||[]; const HN=cols(mn[3]);
+  if(HN['NUF']!=null) for(let i=4;i<mn.length;i++){const r=mn[i]; if(!r||r[HN['NUF']]==null||!r[HN['Departamento']]) continue; const s=String(r[HN['NUF']]); if(master[s]) continue;
+    master[s]=[HN['Universo']!=null&&r[HN['Universo']]?txt(r[HN['Universo']]):(univs.filter(x=>x)[0]||''),txt(r[HN['Área']]),txt(r[HN['Departamento']]),normF(r[HN['Função']]),txt(r[HN['Vínculo']])||'—']}
   for(const k of Object.keys(master)) if(k[0]==='~'){ if(!master[k.slice(1)]) master[k.slice(1)]=master[k]; delete master[k] }
   for(const k in y26) y26[k]=y26[k].map(r2);
   const cc={}; const mc=sheetRows(wb,'Mapa_CC')||[];
   for(let i=4;i<mc.length;i++){const r=mc[i]; if(r&&r[0]&&r[1]) cc[normF(r[0])]=[txt(r[3]),txt(r[2]),txt(r[1])]}
   let titulo=''; const lm=sheetRows(wb,'Leia-me'); if(lm&&lm[0]&&lm[0][0]) titulo=String(lm[0][0]);
-  return {year:2027,fmt:2,univs:univs.filter(x=>x),lines,outros,y26,cc,master,hasAss,rub:rub.map(x=>x.map(Math.round)),titulo};
+  return {year:ano,fmt:2,univs:univs.filter(x=>x),lines,outros,y26,cc,master,hasAss,rub:rub.map(x=>x.map(Math.round)),titulo};
 }
 
 /* ---------- leitura do ficheiro de FTE mensal ---------- */
@@ -380,7 +383,7 @@ function render(){
   h+='<div class="panel"><div class="phead"><h2>Ficheiros de '+MESL[c.mi]+' de '+c.yr+'</h2></div><dl>'
    +'<dt>Ficheiros</dt><dd>'+ds.map(d=>esc((d.soc||'')+': '+(d.file||'—'))).join('<br>')+'</dd>'
    +'<dt>Última alteração no SharePoint</dt><dd>'+(ds[0].loadedAt?new Date(ds.map(d=>d.loadedAt).sort().pop()).toLocaleString('pt-PT',{dateStyle:'short',timeStyle:'short'}):'—')+'</dd>'
-   +'<dt>Mesmo período no fecho 2026</dt><dd>'+eur(c.y26)+'</dd>'
+   +(Object.keys(c.bud.y26).length?'<dt>Mesmo período no fecho 2026</dt><dd>'+eur(c.y26)+'</dd>':'')
    +'<dt>Não recorrentes isolados (fora do custo)</dt><dd>'+eur(sum(d=>d.nr||0))+'</dd>'
    +(sum(d=>d.grat||0)?'<dt>Comissões e gratificações excluídas (não são custo da empresa)</dt><dd>'+eur(sum(d=>d.grat||0))+'</dd>':'')
    +'<dt>Retroativos de meses anteriores (fora do mês)</dt><dd>'+(sum(d=>d.retro?d.retro.n:0)?sum(d=>d.retro.n)+' linhas · '+eur(sum(d=>d.retro.cost)):'nenhum')+'</dd>'
